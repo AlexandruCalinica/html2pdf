@@ -1,37 +1,58 @@
-# Compiler and flags
-CC = gcc
-CFLAGS = -Wall -Wextra -std=c99 -Isrc `pkg-config --cflags webkit2gtk-4.1 gtk+-3.0`
-LDFLAGS = `pkg-config --libs webkit2gtk-4.1 gtk+-3.0`
+UNAME_S := $(shell uname -s)
 
-# Target executable name
 TARGET = html2pdf
 
-# Source files
-SRCS = $(wildcard src/**/*.c src/*.c)
+LINUX_CC ?= gcc
+LINUX_CFLAGS = -Wall -Wextra -std=c99 -Isrc `pkg-config --cflags webkit2gtk-4.1 gtk+-3.0`
+LINUX_LDFLAGS = `pkg-config --libs webkit2gtk-4.1 gtk+-3.0`
+LINUX_SRCS = $(wildcard src/**/*.c src/*.c)
+LINUX_OBJS = $(LINUX_SRCS:.c=.o)
 
-# Object files
-OBJS = $(SRCS:.c=.o)
+SWIFTC ?= swiftc
+MACOS_SRC = src/macos/html2pdf.swift
+MACOS_FRAMEWORKS = -framework AppKit -framework WebKit
 
-# Default target
-all: $(TARGET)
+ifeq ($(UNAME_S),Darwin)
+DEFAULT_TARGET = macos
+else
+DEFAULT_TARGET = linux
+endif
 
-# Build the executable
-$(TARGET): $(OBJS)
-	$(CC) -o $(TARGET) $(OBJS) $(LDFLAGS)
+all: $(DEFAULT_TARGET)
 
-# Compile source files to object files
+linux: $(TARGET)
+
+macos: $(MACOS_SRC)
+	$(SWIFTC) $(MACOS_SRC) $(MACOS_FRAMEWORKS) -o $(TARGET)
+
+$(TARGET): $(LINUX_OBJS)
+	$(LINUX_CC) -o $(TARGET) $(LINUX_OBJS) $(LINUX_LDFLAGS)
+
 %.o: %.c
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(LINUX_CC) $(LINUX_CFLAGS) -c $< -o $@
 
-# Clean build artifacts
+macos-arm64: $(MACOS_SRC)
+	$(SWIFTC) $(MACOS_SRC) $(MACOS_FRAMEWORKS) -target arm64-apple-macos13 -o html2pdf-macos-arm64
+
+macos-x86_64: $(MACOS_SRC)
+	$(SWIFTC) $(MACOS_SRC) $(MACOS_FRAMEWORKS) -target x86_64-apple-macos13 -o html2pdf-macos-x86_64
+
+macos-universal: macos-arm64 macos-x86_64
+	lipo -create -output html2pdf-macos-universal html2pdf-macos-arm64 html2pdf-macos-x86_64
+
+smoke-macos:
+	@if [ "$(UNAME_S)" != "Darwin" ]; then \
+		echo "Skipping macOS smoke tests on $(UNAME_S)"; \
+	else \
+		scripts/smoke-macos.sh; \
+	fi
+
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(LINUX_OBJS) $(TARGET) html2pdf-macos-arm64 html2pdf-macos-x86_64 html2pdf-macos-universal
 
-# Rebuild everything
 rebuild: clean all
 
-# Run the program
-run: $(TARGET)
+run: all
 	./$(TARGET)
 
-.PHONY: all clean rebuild run
+.PHONY: all linux macos macos-arm64 macos-x86_64 macos-universal smoke-macos clean rebuild run

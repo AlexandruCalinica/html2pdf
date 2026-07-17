@@ -1,3 +1,7 @@
 *.html
+!tests/fixtures/*.html
 *.pdf
 *.o
+.build/
+dist/
+html2pdf-*
