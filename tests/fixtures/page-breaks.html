@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>html2pdf page break fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 48px;
+      }
+
+      .page {
+        break-after: page;
+        page-break-after: always;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="page"><h1>Page break 1</h1><p>This section should end with a page break.</p></section>
+    <section class="page"><h1>Page break 2</h1><p>This section should end with a page break.</p></section>
+    <section><h1>Page break 3</h1><p>Final section.</p></section>
+  </body>
+</html>
