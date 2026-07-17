@@ -93,6 +93,8 @@ Stable diagnostic codes include:
 
 ## Build Dependencies
 
+Linux builds require WebKitGTK 2.40 or newer for JavaScript readiness polling.
+
 Debian/Ubuntu:
 
 ```sh
@@ -137,10 +139,23 @@ Full macOS PDF smoke test:
 make smoke-macos
 ```
 
-The GitHub macOS workflow validates native compilation, CLI usage behavior,
-per-architecture artifacts, and universal artifact creation. The full PDF render
-smoke remains a local macOS validation target because `WKWebView` rendering can
-hang in non-interactive CI environments.
+Binary contract tests:
+
+```sh
+make test-binary
+```
+
+`make test-binary` expects an executable `./html2pdf` by default. Override the
+binary or fixture directory with `HTML2PDF_BIN=/path/to/html2pdf` and
+`HTML2PDF_FIXTURE_DIR=/path/to/fixtures`.
+
+The GitHub CI workflow builds on Ubuntu 24.04, checks the WebKitGTK baseline,
+runs the binary contract tests under `xvfb-run` and `dbus-run-session`, and
+uploads a Linux x86_64 binary plus SHA-256 checksum. The same workflow validates
+macOS native compilation, CLI usage behavior, per-architecture artifacts, and
+universal artifact creation. The full macOS PDF render smoke remains a local
+macOS validation target because `WKWebView` rendering can hang in
+non-interactive CI environments.
 
 ## Phoenix Integration Notes
 
