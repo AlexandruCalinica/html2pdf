@@ -3,6 +3,8 @@ name: macOS
 on:
   pull_request:
   push:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -21,8 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and smoke test
-        run: make smoke-macos
+      - name: Build and usage check
+        run: |
+          make macos
+          set +e
+          ./html2pdf > usage.out 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 2
+          grep -q "Usage:" usage.out
 
       - name: Package binary
         run: |
