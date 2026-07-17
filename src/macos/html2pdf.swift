@@ -9,6 +9,10 @@ private enum ExitCode: Int32 {
     case usage = 2
 }
 
+private struct MessageError: Error {
+    let message: String
+}
+
 private struct Options {
     let inputPath: String
     let outputPath: String
@@ -101,9 +105,9 @@ private func printUsage(_ executable: String) {
     fputs("Usage: \(executable) input.html output.pdf [base_uri]\n", stderr)
 }
 
-private func parseOptions(_ arguments: [String]) -> Result<Options, String> {
+private func parseOptions(_ arguments: [String]) -> Result<Options, MessageError> {
     guard arguments.count >= 3 else {
-        return .failure("missing required arguments")
+        return .failure(MessageError(message: "missing required arguments"))
     }
 
     let inputPath = arguments[1]
@@ -112,7 +116,7 @@ private func parseOptions(_ arguments: [String]) -> Result<Options, String> {
 
     if arguments.count > 3 {
         guard let parsedBaseURL = resolveBaseURL(arguments[3]) else {
-            return .failure("invalid base_uri: \(arguments[3])")
+            return .failure(MessageError(message: "invalid base_uri: \(arguments[3])"))
         }
         baseURL = parsedBaseURL
     } else {
@@ -137,27 +141,27 @@ private func resolveBaseURL(_ value: String) -> URL? {
     return url.deletingLastPathComponent()
 }
 
-private func readHTML(path: String) -> Result<String, String> {
+private func readHTML(path: String) -> Result<String, MessageError> {
     do {
         return .success(try String(contentsOfFile: path, encoding: .utf8))
     } catch {
-        return .failure("Failed to read HTML file: \(path)")
+        return .failure(MessageError(message: "Failed to read HTML file: \(path)"))
     }
 }
 
 let arguments = CommandLine.arguments
 
 switch parseOptions(arguments) {
-case .failure(let message):
-    if !message.isEmpty {
-        fputs("\(message)\n", stderr)
+case .failure(let error):
+    if !error.message.isEmpty {
+        fputs("\(error.message)\n", stderr)
     }
     printUsage(arguments.first ?? "html2pdf")
     exit(ExitCode.usage.rawValue)
 case .success(let options):
     switch readHTML(path: options.inputPath) {
-    case .failure(let message):
-        fputs("\(message)\n", stderr)
+    case .failure(let error):
+        fputs("\(error.message)\n", stderr)
         exit(ExitCode.failure.rawValue)
     case .success(let html):
         NSApplication.shared.setActivationPolicy(.prohibited)
