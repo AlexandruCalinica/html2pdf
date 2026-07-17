@@ -20,6 +20,12 @@ endif
 
 all: $(DEFAULT_TARGET)
 
+check-linux-deps:
+	@pkg-config --exists webkit2gtk-4.1 gtk+-3.0
+	@pkg-config --atleast-version=2.40 webkit2gtk-4.1 || (echo "webkit2gtk-4.1 >= 2.40 is required for JavaScript readiness polling" >&2; exit 1)
+	@echo "webkit2gtk-4.1 $$(pkg-config --modversion webkit2gtk-4.1)"
+	@echo "gtk+-3.0 $$(pkg-config --modversion gtk+-3.0)"
+
 linux: $(TARGET)
 
 macos: $(MACOS_SRC)
@@ -47,6 +53,9 @@ smoke-macos:
 		scripts/smoke-macos.sh; \
 	fi
 
+test-binary:
+	scripts/test-binary.sh
+
 clean:
 	rm -f $(LINUX_OBJS) $(TARGET) html2pdf-macos-arm64 html2pdf-macos-x86_64 html2pdf-macos-universal
 
@@ -55,4 +64,4 @@ rebuild: clean all
 run: all
 	./$(TARGET)
 
-.PHONY: all linux macos macos-arm64 macos-x86_64 macos-universal smoke-macos clean rebuild run
+.PHONY: all check-linux-deps linux macos macos-arm64 macos-x86_64 macos-universal smoke-macos test-binary clean rebuild run
