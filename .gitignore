@@ -5,3 +5,11 @@
 .build/
 dist/
 html2pdf-*
+AGENTS.md
+CLAUDE.md
+.codex/
+.claude/
+.journal/
+.agents/
+.pi/
+.djournal.json
