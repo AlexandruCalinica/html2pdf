@@ -1,4 +1,4 @@
-name: macOS
+name: CI
 
 on:
   pull_request:
@@ -8,6 +8,50 @@ on:
   workflow_dispatch:
 
 jobs:
+  linux:
+    name: Build and test Linux
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install WebKitGTK build and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            dbus-x11 \
+            fonts-noto-core \
+            fonts-noto-cjk \
+            libwebkit2gtk-4.1-dev \
+            pkg-config \
+            python3 \
+            xvfb
+
+      - name: Check dependency baseline
+        run: make check-linux-deps
+
+      - name: Build
+        run: make linux
+
+      - name: Run binary contract tests
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+        run: xvfb-run -a dbus-run-session -- make test-binary
+
+      - name: Package binary
+        run: |
+          mkdir -p dist
+          cp html2pdf dist/html2pdf-linux-x86_64
+          sha256sum dist/html2pdf-linux-x86_64 > dist/html2pdf-linux-x86_64.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: html2pdf-linux-x86_64
+          path: |
+            dist/html2pdf-linux-x86_64
+            dist/html2pdf-linux-x86_64.sha256
+
   build:
     name: Build macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}

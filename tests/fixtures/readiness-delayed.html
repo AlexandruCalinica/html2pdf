@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>html2pdf readiness fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 48px;
+      }
+
+      .ready {
+        color: #1f7a4d;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Readiness delayed fixture</h1>
+    <p id="status">Waiting for client-side rendering.</p>
+    <script>
+      window.__INVOICE_PRINT_READY__ = false;
+      setTimeout(function () {
+        document.getElementById("status").textContent = "Ready for PDF export.";
+        document.getElementById("status").className = "ready";
+        window.__INVOICE_PRINT_READY__ = true;
+      }, 250);
+    </script>
+  </body>
+</html>
