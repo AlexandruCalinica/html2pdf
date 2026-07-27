@@ -72,6 +72,12 @@ smoke-macos:
 test-binary:
 	scripts/test-binary.sh
 
+test-version:
+	tests/next-version.test.sh
+
+next-version:
+	@scripts/next-version.sh $(BUMP)
+
 print-version:
 	@echo $(VERSION)
 
@@ -87,4 +93,4 @@ rebuild: clean all
 run: all
 	./$(TARGET)
 
-.PHONY: all check-linux-deps linux macos macos-arm64 macos-x86_64 macos-universal version-source print-version release-assets smoke-macos test-binary clean rebuild run
+.PHONY: all check-linux-deps linux macos macos-arm64 macos-x86_64 macos-universal version-source print-version next-version release-assets smoke-macos test-binary test-version clean rebuild run

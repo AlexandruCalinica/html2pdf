@@ -1,0 +1,85 @@
+name: Auto release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Resolve the bump and next version without publishing
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Serialize releases so two quick merges cannot compute the same version.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Resolve next version
+    runs-on: ubuntu-24.04
+    outputs:
+      bump: ${{ steps.resolve.outputs.bump }}
+      version: ${{ steps.resolve.outputs.version }}
+      release: ${{ steps.resolve.outputs.release }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tags are needed to compute the current version.
+          fetch-depth: 0
+
+      - name: Resolve bump and next version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          bump="$(scripts/release-bump.sh "$GITHUB_SHA")"
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+
+          if [ "$bump" = "skip" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "Release skipped for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          version="$(scripts/next-version.sh "$bump")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+            echo "| bump | \`$bump\` |"
+            echo "| next version | \`$version\` |"
+            echo "| dry run | \`${{ inputs.dry_run || false }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release ${{ needs.version.outputs.version }}
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    permissions:
+      contents: write
+    # Called directly rather than by pushing a tag: a tag pushed with
+    # GITHUB_TOKEN would not trigger release.yml's `push: tags` event.
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.version }}
+      target: ${{ github.sha }}

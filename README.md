@@ -208,6 +208,12 @@ Binary contract tests:
 make test-binary
 ```
 
+Version arithmetic tests:
+
+```sh
+make test-version
+```
+
 `make test-binary` expects an executable `./html2pdf` by default. Override the
 binary or fixture directory with `HTML2PDF_BIN=/path/to/html2pdf` and
 `HTML2PDF_FIXTURE_DIR=/path/to/fixtures`.
@@ -224,20 +230,58 @@ environments.
 
 ## Releasing
 
-`.github/workflows/release.yml` runs on any pushed `v*` tag. It rebuilds every
-platform from the tag, stamps the tag into `--version`, re-runs the contract
-tests, generates checksums with `scripts/release-assets.sh`, and publishes a
-GitHub release with generated notes prefixed by `scripts/release-notes.sh`.
+Every merge into `main` publishes a release automatically.
+`.github/workflows/auto-release.yml` resolves the bump level, computes the next
+semantic version, and calls `.github/workflows/release.yml` directly. The release
+workflow rebuilds every platform from the merge commit, stamps the version into
+`--version`, re-runs the binary contract tests, generates checksums with
+`scripts/release-assets.sh`, and publishes the release with generated notes
+prefixed by `scripts/release-notes.sh`.
+
+The tag is created by the release itself, from the built commit. No workflow
+pushes a tag, because a tag pushed with `GITHUB_TOKEN` would not trigger the
+tag-based workflow.
+
+### Choosing The Bump
+
+Label the pull request before merging:
+
+| Label | Effect |
+| --- | --- |
+| `release:major` | `v1.2.3` becomes `v2.0.0` |
+| `release:minor` | `v1.2.3` becomes `v1.3.0` |
+| `release:patch` | `v1.2.3` becomes `v1.2.4` |
+| `release:skip` | No release for this merge |
+| *(no label)* | Patch, because every merge is expected to ship |
+
+`[skip release]` in a commit message also skips, which covers direct pushes that
+have no pull request. Prerelease tags such as `v0.1.0-rc.1` are ignored when
+computing the next version.
+
+Inspect the decision without publishing:
 
 ```sh
-git tag -a v0.1.0 -m "html2pdf v0.1.0"
-git push origin v0.1.0
+make next-version BUMP=minor
+scripts/release-bump.sh <sha>
 ```
 
-A tag containing a hyphen, such as `v0.1.0-rc.1`, is published as a prerelease.
-The workflow refuses to run if a release for the tag already exists, so assets
-are never silently replaced. `workflow_dispatch` can rebuild an existing tag
-after the conflicting release is deleted.
+`workflow_dispatch` on Auto release defaults to a dry run that reports the bump
+and next version without publishing.
+
+### Manual Releases
+
+Pushing a `v*` tag still works and takes precedence over the computed version:
+
+```sh
+git tag -a v0.2.0 -m "html2pdf v0.2.0"
+git push origin v0.2.0
+```
+
+A tag containing a hyphen is published as a prerelease; stable tags are marked
+latest explicitly. If a release already exists for the tag with no assets, for
+example one created from the GitHub UI, the workflow attaches assets to it and
+leaves a hand-written description alone. If the release already has assets, the
+workflow fails rather than replacing published downloads.
 
 ## Phoenix Integration Notes
 

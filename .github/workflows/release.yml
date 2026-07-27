@@ -9,12 +9,26 @@ on:
       tag:
         description: Tag to build and publish (must already exist)
         required: true
+  # Callable so auto-release.yml can invoke this directly. A tag pushed with
+  # GITHUB_TOKEN does not trigger `push: tags`, so automation must call the
+  # workflow instead of relying on a second event.
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build, stamp into --version, and publish
+        required: true
+        type: string
+      target:
+        description: Commit to build and to create the tag from when it does not exist
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.target || inputs.tag || github.ref }}
 
       - uses: ./.github/actions/setup-linux-build
 
@@ -82,7 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.target || inputs.tag || github.ref }}
 
       - name: Build
         run: make macos-${{ matrix.arch }} VERSION="${{ inputs.tag || github.ref_name }}"
@@ -143,7 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.target || inputs.tag || github.ref }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -158,6 +172,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ inputs.target || github.sha }}
         run: |
           set -euo pipefail
 
@@ -175,10 +190,14 @@ jobs:
             dist/SHA256SUMS
           )
 
-          prerelease=""
-          case "$TAG" in
-            *-*) prerelease="--prerelease" ;;
-          esac
+          # A hyphen marks a prerelease such as v0.1.0-rc.1. Stable releases are
+          # marked latest explicitly, because prereleases exist in this
+          # repository and implicit "latest" selection is date based.
+          if case "$TAG" in *-*) true ;; *) false ;; esac; then
+            channel="--prerelease"
+          else
+            channel="--latest"
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             # A release cut from the GitHub UI already exists. Attaching to it is
@@ -198,15 +217,25 @@ jobs:
             if [ -z "$(gh release view "$TAG" --json body --jq '.body' | tr -d '[:space:]')" ]; then
               gh release edit "$TAG" \
                 --notes "$(scripts/release-notes.sh "$TAG")" \
-                $prerelease
+                $channel
             fi
             exit 0
           fi
 
+          # When the tag already exists, require it. Otherwise let the release
+          # create it from the built commit, so no workflow ever pushes a tag.
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            ref_args=(--verify-tag)
+            echo "Publishing existing tag $TAG."
+          else
+            ref_args=(--target "$TARGET")
+            echo "Creating tag $TAG at $TARGET."
+          fi
+
           gh release create "$TAG" \
             --title "$TAG" \
-            --verify-tag \
+            "${ref_args[@]}" \
             --generate-notes \
             --notes "$(scripts/release-notes.sh "$TAG")" \
-            $prerelease \
+            $channel \
             "${assets[@]}"
