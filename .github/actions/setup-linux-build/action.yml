@@ -1,0 +1,31 @@
+name: Setup Linux build environment
+description: >-
+  Install the WebKitGTK build and runtime dependencies required to compile and
+  contract-test html2pdf inside a Debian bookworm container.
+
+runs:
+  using: composite
+  steps:
+    - name: Install build and runtime dependencies
+      shell: bash
+      run: |
+        set -eux
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential \
+          ca-certificates \
+          dbus-x11 \
+          fonts-noto-cjk \
+          fonts-noto-core \
+          git \
+          libwebkit2gtk-4.1-dev \
+          pkg-config \
+          python3 \
+          xauth \
+          xvfb
+        rm -rf /var/lib/apt/lists/*
+
+    - name: Trust the workspace for git metadata
+      shell: bash
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

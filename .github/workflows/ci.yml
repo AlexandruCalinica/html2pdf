@@ -7,32 +7,42 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
-    name: Build and test Linux
-    runs-on: ubuntu-24.04
+    name: Build and test Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # Build against the oldest supported runtime (Debian bookworm: glib 2.74,
+    # webkit2gtk-4.1 2.50.6). Binaries produced here also run on newer glibc
+    # and glib, so downstream bookworm-slim images work without a base bump.
+    container: debian:bookworm-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install WebKitGTK build and runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            dbus-x11 \
-            fonts-noto-core \
-            fonts-noto-cjk \
-            libwebkit2gtk-4.1-dev \
-            pkg-config \
-            python3 \
-            xvfb
+      - uses: ./.github/actions/setup-linux-build
 
       - name: Check dependency baseline
         run: make check-linux-deps
 
       - name: Build
         run: make linux
+
+      - name: Record runtime baseline
+        run: |
+          ldd ./html2pdf
+          ldd --version | head -n 1
 
       - name: Run binary contract tests
         env:
@@ -42,17 +52,17 @@ jobs:
       - name: Package binary
         run: |
           mkdir -p dist
-          cp html2pdf dist/html2pdf-linux-x86_64
-          sha256sum dist/html2pdf-linux-x86_64 > dist/html2pdf-linux-x86_64.sha256
+          cp html2pdf "dist/html2pdf-linux-${{ matrix.arch }}"
+          scripts/release-assets.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: html2pdf-linux-x86_64
+          name: html2pdf-linux-${{ matrix.arch }}
           path: |
-            dist/html2pdf-linux-x86_64
-            dist/html2pdf-linux-x86_64.sha256
+            dist/html2pdf-linux-${{ matrix.arch }}
+            dist/html2pdf-linux-${{ matrix.arch }}.sha256
 
-  build:
+  macos:
     name: Build macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -66,6 +76,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Build and usage check
         run: |
@@ -76,6 +88,11 @@ jobs:
           set -e
           test "$status" -eq 2
           grep -q "Usage:" usage.out
+
+      - name: Version check
+        run: |
+          ./html2pdf --version
+          ./html2pdf --version | grep -Eq '^html2pdf [^[:space:]]+$'
 
       - name: Package binary
         run: |
@@ -90,7 +107,7 @@ jobs:
   universal:
     name: Build universal macOS binary
     runs-on: macos-latest
-    needs: build
+    needs: macos
 
     steps:
       - uses: actions/download-artifact@v4

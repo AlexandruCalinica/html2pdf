@@ -104,6 +104,36 @@ expect_failure() {
   echo "ok - $name"
 }
 
+expect_version() {
+  local name="$1"
+  local flag="$2"
+  local stdout="$workdir/${name}.out"
+  local stderr="$workdir/${name}.err"
+
+  "$BIN" "$flag" >"$stdout" 2>"$stderr"
+  local status=$?
+
+  if [[ "$status" -ne 0 ]]; then
+    record_failure "$name: expected exit 0, got $status"
+    sed 's/^/  stderr: /' "$stderr" >&2
+    return
+  fi
+
+  if ! grep -Eq '^html2pdf [^[:space:]]+$' "$stdout"; then
+    record_failure "$name: stdout did not match 'html2pdf <version>'"
+    sed 's/^/  stdout: /' "$stdout" >&2
+    return
+  fi
+
+  if [[ -s "$stderr" ]]; then
+    record_failure "$name: expected empty stderr"
+    sed 's/^/  stderr: /' "$stderr" >&2
+    return
+  fi
+
+  echo "ok - $name"
+}
+
 start_fixture_server() {
   if ! command -v python3 >/dev/null 2>&1; then
     record_failure "url-input: python3 is required to serve URL fixtures"
@@ -134,6 +164,9 @@ if [[ ! -x "$BIN" ]]; then
   echo "html2pdf binary is not executable: $BIN" >&2
   exit 2
 fi
+
+expect_version "version-long" "--version"
+expect_version "version-short" "-V"
 
 expect_failure "usage-conflicting-inputs" 2 "usage" \
   --input-html "$FIXTURE_DIR/basic.html" \

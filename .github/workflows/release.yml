@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and publish (must already exist)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    # Same bookworm baseline as CI so published binaries run on
+    # debian:bookworm-slim and anything newer.
+    container: debian:bookworm-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: ./.github/actions/setup-linux-build
+
+      - name: Check dependency baseline
+        run: make check-linux-deps
+
+      - name: Build
+        run: make linux VERSION="${{ inputs.tag || github.ref_name }}"
+
+      - name: Version check
+        run: |
+          ./html2pdf --version
+          test "$(./html2pdf --version)" = "html2pdf ${{ inputs.tag || github.ref_name }}"
+
+      - name: Run binary contract tests
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+        run: xvfb-run -a dbus-run-session -- make test-binary
+
+      - name: Stage asset
+        run: |
+          mkdir -p dist
+          cp html2pdf "dist/html2pdf-linux-${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: html2pdf-linux-${{ matrix.arch }}
+          path: dist/html2pdf-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Build
+        run: make macos-${{ matrix.arch }} VERSION="${{ inputs.tag || github.ref_name }}"
+
+      - name: Version check
+        run: |
+          binary="html2pdf-macos-${{ matrix.arch }}"
+          if [ "${{ matrix.arch }}" = "$(uname -m)" ]; then
+            test "$(./$binary --version)" = "html2pdf ${{ inputs.tag || github.ref_name }}"
+          else
+            echo "Skipping cross-architecture version check for $binary"
+          fi
+
+      - name: Stage asset
+        run: |
+          mkdir -p dist
+          cp "html2pdf-macos-${{ matrix.arch }}" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: html2pdf-macos-${{ matrix.arch }}
+          path: dist/html2pdf-macos-${{ matrix.arch }}
+          if-no-files-found: error
+
+  universal:
+    name: macOS universal
+    runs-on: macos-latest
+    needs: macos
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: html2pdf-macos-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create universal binary
+        run: |
+          lipo -create \
+            -output dist/html2pdf-macos-universal \
+            dist/html2pdf-macos-arm64 \
+            dist/html2pdf-macos-x86_64
+          lipo -info dist/html2pdf-macos-universal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: html2pdf-macos-universal
+          path: dist/html2pdf-macos-universal
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-24.04
+    needs: [linux, universal]
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: html2pdf-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate checksums
+        run: scripts/release-assets.sh
+
+      - name: Refuse to overwrite an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; delete it before re-running." >&2
+            exit 1
+          fi
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in
+            *-*) prerelease="--prerelease" ;;
+          esac
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --verify-tag \
+            --generate-notes \
+            --notes "$(scripts/release-notes.sh "$TAG")" \
+            $prerelease \
+            dist/html2pdf-linux-x86_64 \
+            dist/html2pdf-linux-x86_64.sha256 \
+            dist/html2pdf-linux-arm64 \
+            dist/html2pdf-linux-arm64.sha256 \
+            dist/html2pdf-macos-arm64 \
+            dist/html2pdf-macos-arm64.sha256 \
+            dist/html2pdf-macos-x86_64 \
+            dist/html2pdf-macos-x86_64.sha256 \
+            dist/html2pdf-macos-universal \
+            dist/html2pdf-macos-universal.sha256 \
+            dist/SHA256SUMS

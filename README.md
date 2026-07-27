@@ -5,6 +5,54 @@ called as a pinned subprocess from server applications such as Phoenix. The
 Linux implementation uses WebKitGTK/GTK. The macOS implementation uses Apple's
 WebKit framework through `WKWebView`.
 
+## Install A Released Binary
+
+Tagged releases publish prebuilt binaries with stable asset names, so a
+Containerfile can pin a version by tag. The repository is public, so downloads
+need no authentication.
+
+| Asset | Platform |
+| --- | --- |
+| `html2pdf-linux-x86_64` | Linux x86_64, glibc 2.36+ |
+| `html2pdf-linux-arm64` | Linux arm64, glibc 2.36+ |
+| `html2pdf-macos-arm64` | macOS 13+ Apple silicon |
+| `html2pdf-macos-x86_64` | macOS 13+ Intel |
+| `html2pdf-macos-universal` | macOS 13+ universal |
+
+Every asset ships a `<asset>.sha256` sidecar, and each release also carries a
+combined `SHA256SUMS`.
+
+```sh
+VERSION=v0.1.0
+BASE=https://github.com/AlexandruCalinica/html2pdf/releases/download/$VERSION
+curl -fsSL -o html2pdf "$BASE/html2pdf-linux-x86_64"
+curl -fsSL -o html2pdf.sha256 "$BASE/html2pdf-linux-x86_64.sha256"
+sha256sum -c <(sed 's|  .*|  html2pdf|' html2pdf.sha256)
+chmod +x html2pdf
+./html2pdf --version
+```
+
+### Linux Runtime Baseline
+
+Linux assets are compiled inside `debian:bookworm-slim` against glibc 2.36,
+glib 2.74, and WebKitGTK 2.50.6. Because glibc and glib symbol versioning is
+forward-compatible, the same binary also runs on newer Debian and Ubuntu
+releases, including trixie and Ubuntu 24.04. A binary built on a newer base
+would *not* run on bookworm, which is why bookworm is the build base.
+
+The runtime image must provide the shared libraries and fonts:
+
+```sh
+apt-get install -y --no-install-recommends \
+  libwebkit2gtk-4.1-0 libgtk-3-0 fonts-noto-core fonts-noto-cjk \
+  xvfb dbus-x11 ca-certificates
+```
+
+WebKitGTK needs a display and a session bus, so run the binary under
+`xvfb-run -a dbus-run-session --` in headless containers. If
+`libwebkit2gtk-4.1-0` is missing, the process fails at dynamic link time before
+it can emit a JSON diagnostic.
+
 ## CLI Contract
 
 Preferred named form:
@@ -45,6 +93,11 @@ html2pdf input.html output.pdf [base_uri]
 | `--margin-left <mm>` | Left margin in millimeters. Defaults to `10`. |
 | `--timeout-ms <n>` | Total conversion timeout in milliseconds. Defaults to `30000`. |
 | `--ready-expression <js>` | JavaScript expression polled after load; printing starts when `Boolean(expression)` is true. |
+| `--version`, `-V` | Print `html2pdf <version>` on stdout and exit `0`. Ignores all other arguments. |
+
+The version string comes from the release tag at build time. Local builds fall
+back to `git describe --tags --always --dirty`, and builds without Git metadata
+report `dev`. Override it explicitly with `make linux VERSION=v1.2.3`.
 
 ## Readiness
 
@@ -123,6 +176,16 @@ Universal macOS artifact:
 make macos-universal
 ```
 
+To reproduce the published Linux binaries locally, build in the same container
+the release workflow uses:
+
+```sh
+docker run --rm -v "$PWD":/src -w /src debian:bookworm-slim bash -c '
+  apt-get update && apt-get install -y --no-install-recommends \
+    build-essential pkg-config libwebkit2gtk-4.1-dev &&
+  make linux VERSION=v0.1.0'
+```
+
 ## Validation
 
 Host-safe checks:
@@ -149,13 +212,32 @@ make test-binary
 binary or fixture directory with `HTML2PDF_BIN=/path/to/html2pdf` and
 `HTML2PDF_FIXTURE_DIR=/path/to/fixtures`.
 
-The GitHub CI workflow builds on Ubuntu 24.04, checks the WebKitGTK baseline,
-runs the binary contract tests under `xvfb-run` and `dbus-run-session`, and
-uploads a Linux x86_64 binary plus SHA-256 checksum. The same workflow validates
-macOS native compilation, CLI usage behavior, per-architecture artifacts, and
-universal artifact creation. The full macOS PDF render smoke remains a local
-macOS validation target because `WKWebView` rendering can hang in
-non-interactive CI environments.
+`.github/workflows/ci.yml` builds Linux inside a `debian:bookworm-slim` container
+on `ubuntu-24.04` (x86_64) and `ubuntu-24.04-arm` (arm64), checks the WebKitGTK
+baseline, runs the binary contract tests under `xvfb-run` and
+`dbus-run-session`, and uploads per-architecture binaries with SHA-256
+checksums. The same workflow validates macOS native compilation, `--version`
+output, CLI usage behavior, per-architecture artifacts, and universal artifact
+creation. The full macOS PDF render smoke remains a local macOS validation
+target because `WKWebView` rendering can hang in non-interactive CI
+environments.
+
+## Releasing
+
+`.github/workflows/release.yml` runs on any pushed `v*` tag. It rebuilds every
+platform from the tag, stamps the tag into `--version`, re-runs the contract
+tests, generates checksums with `scripts/release-assets.sh`, and publishes a
+GitHub release with generated notes prefixed by `scripts/release-notes.sh`.
+
+```sh
+git tag -a v0.1.0 -m "html2pdf v0.1.0"
+git push origin v0.1.0
+```
+
+A tag containing a hyphen, such as `v0.1.0-rc.1`, is published as a prerelease.
+The workflow refuses to run if a release for the tag already exists, so assets
+are never silently replaced. `workflow_dispatch` can rebuild an existing tag
+after the conflicting release is deleted.
 
 ## Phoenix Integration Notes
 
