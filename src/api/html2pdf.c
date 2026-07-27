@@ -4,6 +4,10 @@
 #include <string.h>
 #include <webkit2/webkit2.h>
 
+#ifndef HTML2PDF_VERSION
+#define HTML2PDF_VERSION "dev"
+#endif
+
 typedef enum {
   PHASE_STARTING,
   PHASE_LOADING,
@@ -51,6 +55,16 @@ static void usage(const char *program) {
   g_printerr("  --margin-left <mm>         Left margin, default 10\n");
   g_printerr("  --timeout-ms <n>           Total timeout, default 30000\n");
   g_printerr("  --ready-expression <js>    Print after Boolean(js) becomes true\n");
+  g_printerr("  --version, -V              Print the version and exit\n");
+}
+
+static gboolean wants_version(int argc, char **argv) {
+  for (int i = 1; i < argc; i++) {
+    if (g_strcmp0(argv[i], "--version") == 0 || g_strcmp0(argv[i], "-V") == 0) {
+      return TRUE;
+    }
+  }
+  return FALSE;
 }
 
 static gchar *json_escape(const gchar *value) {
@@ -458,6 +472,11 @@ static void on_web_process_terminated(WebKitWebView *view, WebKitWebProcessTermi
 
 int main(int argc, char **argv) {
   Ctx ctx = {0};
+
+  if (wants_version(argc, argv)) {
+    g_print("html2pdf %s\n", HTML2PDF_VERSION);
+    return 0;
+  }
 
   if (!parse_options(argc, argv, &ctx.options)) {
     usage(argv[0]);

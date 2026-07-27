@@ -3,6 +3,9 @@ import CoreFoundation
 import Foundation
 import WebKit
 
+// Stamped by the Makefile at build time; keep this declaration on one line.
+let html2pdfVersion = "dev"
+
 private enum ExitCode: Int32 {
     case success = 0
     case failure = 1
@@ -211,6 +214,7 @@ private final class Renderer: NSObject, WKNavigationDelegate {
 private func printUsage(_ executable: String) {
     fputs("Usage: \(executable) --input-html <path>|--input-url <url> --output <path> [options]\n", stderr)
     fputs("       \(executable) input.html output.pdf [base_uri]\n", stderr)
+    fputs("  --version, -V              Print the version and exit\n", stderr)
 }
 
 private func parseOptions(_ arguments: [String]) -> Result<Options, MessageError> {
@@ -376,6 +380,11 @@ private func readHTML(options: Options) -> Result<String?, MessageError> {
 }
 
 let arguments = CommandLine.arguments
+
+if arguments.dropFirst().contains(where: { $0 == "--version" || $0 == "-V" }) {
+    print("html2pdf \(html2pdfVersion)")
+    exit(ExitCode.success.rawValue)
+}
 
 switch parseOptions(arguments) {
 case .failure(let error):
