@@ -154,39 +154,59 @@ jobs:
       - name: Generate checksums
         run: scripts/release-assets.sh
 
-      - name: Refuse to overwrite an existing release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; delete it before re-running." >&2
-            exit 1
-          fi
+          set -euo pipefail
 
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
+          assets=(
+            dist/html2pdf-linux-x86_64
+            dist/html2pdf-linux-x86_64.sha256
+            dist/html2pdf-linux-arm64
+            dist/html2pdf-linux-arm64.sha256
+            dist/html2pdf-macos-arm64
+            dist/html2pdf-macos-arm64.sha256
+            dist/html2pdf-macos-x86_64
+            dist/html2pdf-macos-x86_64.sha256
+            dist/html2pdf-macos-universal
+            dist/html2pdf-macos-universal.sha256
+            dist/SHA256SUMS
+          )
+
           prerelease=""
           case "$TAG" in
             *-*) prerelease="--prerelease" ;;
           esac
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A release cut from the GitHub UI already exists. Attaching to it is
+            # safe while it carries no assets; refuse once assets are present so
+            # published downloads are never silently replaced.
+            existing="$(gh release view "$TAG" --json assets --jq '.assets | length')"
+            if [ "$existing" -gt 0 ]; then
+              echo "Release $TAG already has $existing asset(s); delete them or the release before re-running." >&2
+              exit 1
+            fi
+
+            echo "Attaching assets to the existing empty release $TAG."
+            gh release upload "$TAG" "${assets[@]}"
+
+            # Only supply notes when the existing release body is empty, so a
+            # hand-written description is never overwritten.
+            if [ -z "$(gh release view "$TAG" --json body --jq '.body' | tr -d '[:space:]')" ]; then
+              gh release edit "$TAG" \
+                --notes "$(scripts/release-notes.sh "$TAG")" \
+                $prerelease
+            fi
+            exit 0
+          fi
+
           gh release create "$TAG" \
             --title "$TAG" \
             --verify-tag \
             --generate-notes \
             --notes "$(scripts/release-notes.sh "$TAG")" \
             $prerelease \
-            dist/html2pdf-linux-x86_64 \
-            dist/html2pdf-linux-x86_64.sha256 \
-            dist/html2pdf-linux-arm64 \
-            dist/html2pdf-linux-arm64.sha256 \
-            dist/html2pdf-macos-arm64 \
-            dist/html2pdf-macos-arm64.sha256 \
-            dist/html2pdf-macos-x86_64 \
-            dist/html2pdf-macos-x86_64.sha256 \
-            dist/html2pdf-macos-universal \
-            dist/html2pdf-macos-universal.sha256 \
-            dist/SHA256SUMS
+            "${assets[@]}"
